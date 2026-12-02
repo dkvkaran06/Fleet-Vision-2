@@ -1,0 +1,230 @@
+@model IEnumerable<FleetMessage>
+@using FleetVision.Core.Enums
+@{
+    bool isManager = ViewBag.IsManager == true;
+    var fleetsMap = ViewBag.FleetsMap as Dictionary<int, string> ?? new Dictionary<int, string>();
+    var managedFleets = ViewBag.ManagedFleets as List<Fleet> ?? new List<Fleet>();
+    var authorizedDrivers = ViewBag.AuthorizedDrivers as List<Driver> ?? new List<Driver>();
+    var authorizedVehicles = ViewBag.AuthorizedVehicles as List<Vehicle> ?? new List<Vehicle>();
+    var notifications = ViewBag.Notifications as List<Notification> ?? new List<Notification>();
+
+    string prefillMode = ViewBag.PrefillTargetMode as string ?? "Driver";
+    int? prefillDriverId = ViewBag.PrefillDriverId as int?;
+    int? prefillVehicleId = ViewBag.PrefillVehicleId as int?;
+    MessageCategory prefillCategory = ViewBag.PrefillCategory is MessageCategory mc ? mc : MessageCategory.General;
+    long? prefillAlertId = ViewBag.PrefillAlertId as long?;
+}
+
+@await Html.PartialAsync("_Breadcrumbs")
+
+@if (isManager)
+{
+    <div class="row g-4">
+        <!-- Compose Message / Alert Panel -->
+        <div class="col-lg-5">
+            <div class="fv-card h-100">
+                <h5 class="fv-card-title mb-3"><i class="bi bi-send-fill text-primary me-2"></i>Dispatch Message / Alert</h5>
+                <form asp-action="Send" method="post">
+                    @Html.AntiForgeryToken()
+                    @if (prefillAlertId.HasValue)
+                    {
+                        <input type="hidden" name="RelatedAlertId" value="@prefillAlertId.Value" />
+                    }
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Target Audience</label>
+                        <select name="TargetMode" id="msgTargetMode" class="form-select form-select-sm" onchange="toggleMessageTargetInputs()">
+                            <option value="Driver" selected="@(prefillMode == "Driver")">Individual Driver</option>
+                            <option value="Vehicle" selected="@(prefillMode == "Vehicle")">Individual Vehicle</option>
+                            <option value="MultiVehicle" selected="@(prefillMode == "MultiVehicle")">Multiple Selected Vehicles</option>
+                            <option value="FleetBroadcast" selected="@(prefillMode == "FleetBroadcast")">Broadcast to Entire Authorized Fleet</option>
+                        </select>
+                    </div>
+
+                    <div id="targetDriverGroup" class="mb-3">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Select Driver</label>
+                        <select name="DriverId" class="form-select form-select-sm">
+                            @foreach (var d in authorizedDrivers)
+                            {
+                                <option value="@d.Id" selected="@(prefillDriverId == d.Id)">
+                                    @(d.User?.FullName ?? $"Driver #{d.Id}") (@(d.AssignedVehicle?.VehicleNumber ?? "Unassigned"))
+                                </option>
+                            }
+                        </select>
+                    </div>
+
+                    <div id="targetVehicleGroup" class="mb-3 d-none">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Select Target Vehicle(s)</label>
+                        <div class="border border-secondary border-opacity-25 rounded p-2" style="max-height: 160px; overflow-y: auto;">
+                            @foreach (var v in authorizedVehicles)
+                            {
+                                var drv = v.AssignedDrivers.FirstOrDefault()?.User?.FullName ?? "Unassigned";
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="VehicleIds" value="@v.Id" id="msgVeh_@v.Id"
+                                           checked="@(prefillVehicleId == v.Id)" />
+                                    <label class="form-check-label small" for="msgVeh_@v.Id">
+                                        <strong>@v.VehicleNumber</strong> – @v.VehicleName <span class="text-muted">(@drv)</span>
+                                    </label>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <div id="targetFleetGroup" class="mb-3 d-none">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Select Authorized Fleet</label>
+                        <select name="FleetId" class="form-select form-select-sm">
+                            @foreach (var f in managedFleets)
+                            {
+                                <option value="@f.Id">@f.Name</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Message Category</label>
+                        <select name="Category" class="form-select form-select-sm">
+                            <option value="@MessageCategory.General" selected="@(prefillCategory == MessageCategory.General)">General Message</option>
+                            <option value="@MessageCategory.Instruction" selected="@(prefillCategory == MessageCategory.Instruction)">Dispatch Instruction</option>
+                            <option value="@MessageCategory.GeofenceWarning" selected="@(prefillCategory == MessageCategory.GeofenceWarning)">Geofence Violation Warning</option>
+                            <option value="@MessageCategory.EmergencyInstruction" selected="@(prefillCategory == MessageCategory.EmergencyInstruction)">Emergency Instruction</option>
+                            <option value="@MessageCategory.SosEmergency" selected="@(prefillCategory == MessageCategory.SosEmergency)">SOS Emergency Notification</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Subject</label>
+                        <input type="text" name="Subject" class="form-control form-control-sm" placeholder="e.g. Route Adjustment / Geofence Warning" required />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Message Body</label>
+                        <textarea name="Body" rows="4" class="form-control form-control-sm" placeholder="Enter instructions, warnings, or emergency dispatch details..." required></textarea>
+                    </div>
+
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" name="TriggerSos" value="true" id="triggerSosCheck" />
+                        <label class="form-check-label small text-danger fw-semibold" for="triggerSosCheck">
+                            Also initiate critical SOS Emergency Alert for target vehicle(s) / fleet
+                        </label>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 fw-semibold">
+                        <i class="bi bi-send me-1"></i>Send Message / Alert
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Sent Message Log -->
+        <div class="col-lg-7">
+            <div class="fv-card h-100 p-0 overflow-hidden">
+                <div class="p-3 border-bottom border-secondary border-opacity-10 d-flex justify-content-between align-items-center">
+                    <h5 class="fv-card-title mb-0"><i class="bi bi-clock-history text-info me-2"></i>Sent Communication Log</h5>
+                    <span class="badge bg-primary bg-opacity-10 text-primary">@Model.Count() Dispatched</span>
+                </div>
+                <div class="table-responsive" style="max-height: 540px; overflow-y: auto;">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-dark">
+                            <tr>
+                                <th class="ps-3">Recipient</th>
+                                <th>Category</th>
+                                <th>Message</th>
+                                <th>Delivery / Read</th>
+                                <th class="pe-3">Time</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (!Model.Any())
+                            {
+                                <tr><td colspan="5" class="text-center py-4 text-muted">No messages sent yet.</td></tr>
+                            }
+                            @foreach (var m in Model)
+                            {
+                                <tr>
+                                    <td class="ps-3">
+                                        <div class="fw-semibold small">@m.RecipientName</div>
+                                        <div class="text-muted" style="font-size: 0.72rem;">@fleetsMap.GetValueOrDefault(m.FleetId, "") • @m.TargetScope</div>
+                                    </td>
+                                    <td><span class="badge bg-info bg-opacity-10 text-info">@m.Category</span></td>
+                                    <td>
+                                        <div class="fw-semibold small">@m.Subject</div>
+                                        <div class="text-muted small">@m.Body</div>
+                                    </td>
+                                    <td class="small">
+                                        <span class="badge bg-success bg-opacity-10 text-success">@m.DeliveryStatus</span>
+                                        <div class="text-muted" style="font-size: 0.72rem;">@(m.IsRead ? $"Read {m.ReadAt?.ToLocalTime():HH:mm}" : "Unread")</div>
+                                    </td>
+                                    <td class="small text-muted pe-3">@m.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <!-- Driver Inbox -->
+    <div class="row g-4">
+        <div class="col-12">
+            <div class="fv-card p-0 overflow-hidden h-100">
+                <div class="p-3 border-bottom border-secondary border-opacity-10 d-flex justify-content-between align-items-center">
+                    <h5 class="fv-card-title mb-0"><i class="bi bi-inbox-fill text-primary me-2"></i>My Messages &amp; Dispatch Instructions</h5>
+                    <span class="badge bg-primary bg-opacity-10 text-primary">@Model.Count() Messages</span>
+                </div>
+                <div class="list-group list-group-flush">
+                    @if (!Model.Any())
+                    {
+                        <div class="p-5 text-center text-muted">No messages from your Fleet Manager.</div>
+                    }
+                    @foreach (var m in Model)
+                    {
+                        <div class="list-group-item bg-transparent border-secondary border-opacity-10 py-3">
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div>
+                                    <span class="badge bg-info bg-opacity-10 text-info me-1">@m.Category</span>
+                                    <span class="fw-bold">@m.Subject</span>
+                                    <div class="small text-muted mt-1">@m.Body</div>
+                                    <div class="small text-secondary mt-2">
+                                        From: <strong>@m.SenderName</strong> • To: @m.RecipientName • @m.CreatedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")
+                                        • Status: <span class="text-success">@m.DeliveryStatus</span>
+                                    </div>
+                                </div>
+                                <div>
+                                    @if (m.IsRead)
+                                    {
+                                        <span class="badge bg-success bg-opacity-10 text-success">Read</span>
+                                    }
+                                    else
+                                    {
+                                        <form asp-action="MarkRead" method="post">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@m.Id" />
+                                            <button type="submit" class="btn btn-sm btn-outline-primary">Mark Read</button>
+                                        </form>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@section Scripts {
+<script>
+    function toggleMessageTargetInputs() {
+        const modeEl = document.getElementById('msgTargetMode');
+        if (!modeEl) return;
+        const mode = modeEl.value;
+        document.getElementById('targetDriverGroup').classList.toggle('d-none', mode !== 'Driver');
+        document.getElementById('targetVehicleGroup').classList.toggle('d-none', mode !== 'Vehicle' && mode !== 'MultiVehicle');
+        document.getElementById('targetFleetGroup').classList.toggle('d-none', mode !== 'FleetBroadcast');
+    }
+    document.addEventListener('DOMContentLoaded', toggleMessageTargetInputs);
+</script>
+}

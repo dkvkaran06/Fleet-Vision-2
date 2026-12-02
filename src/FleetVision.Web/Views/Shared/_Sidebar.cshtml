@@ -1,0 +1,131 @@
+@{
+    var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
+    var currentAction = ViewContext.RouteData.Values["action"]?.ToString() ?? "";
+    var isManager = User.IsInRole("Admin");
+}
+
+<aside class="app-sidebar" id="appSidebar">
+    <div class="sidebar-header">
+        <a href="/" class="sidebar-brand">
+            <i class="bi bi-geo-alt-fill text-primary"></i>
+            <span>Fleet<span class="text-primary">Vision</span></span>
+        </a>
+    </div>
+
+    <ul class="sidebar-menu">
+        <li class="menu-header">Monitoring</li>
+        <li class="nav-item-custom">
+            <a href="/Dashboard" class="nav-link-custom @(currentController == "Dashboard" ? "active" : "")">
+                <i class="bi bi-speedometer2"></i>
+                <span>@(isManager ? "Fleet Overview" : "My Dashboard")</span>
+            </a>
+        </li>
+        <li class="nav-item-custom">
+            <a href="/Tracking" class="nav-link-custom @(currentController == "Tracking" ? "active" : "")">
+                <i class="bi bi-pin-map-fill"></i>
+                <span>@(isManager ? "Live Fleet Tracking" : "My Live Tracking")</span>
+            </a>
+        </li>
+        @if (isManager)
+        {
+            <li class="nav-item-custom">
+                <a href="/Simulator" class="nav-link-custom @(currentController == "Simulator" ? "active" : "")">
+                    <i class="bi bi-cpu-fill text-info"></i>
+                    <span>GPS Simulator</span>
+                </a>
+            </li>
+        }
+
+        <li class="menu-header">@(isManager ? "Fleet Operations" : "My Operations")</li>
+        <li class="nav-item-custom">
+            <a href="/Vehicles" class="nav-link-custom @(currentController == "Vehicles" ? "active" : "")">
+                <i class="bi bi-truck"></i>
+                <span>@(isManager ? "All Vehicles" : "My Vehicles")</span>
+            </a>
+        </li>
+        @if (isManager)
+        {
+            <li class="nav-item-custom">
+                <a href="/Drivers" class="nav-link-custom @(currentController == "Drivers" ? "active" : "")">
+                    <i class="bi bi-person-badge"></i>
+                    <span>All Drivers</span>
+                </a>
+            </li>
+        }
+        <li class="nav-item-custom">
+            <a href="/Trips" class="nav-link-custom @(currentController == "Trips" ? "active" : "")">
+                <i class="bi bi-signpost-split"></i>
+                <span>@(isManager ? "Vehicle History" : "My Trip History")</span>
+            </a>
+        </li>
+        @if (isManager)
+        {
+            <li class="nav-item-custom">
+                <a href="/Geofences" class="nav-link-custom @(currentController == "Geofences" && currentAction != "Violations" ? "active" : "")">
+                    <i class="bi bi-bounding-box-circles"></i>
+                    <span>Geofencing</span>
+                </a>
+            </li>
+            <li class="nav-item-custom">
+                <a href="/Geofences/Violations" class="nav-link-custom @(currentController == "Geofences" && currentAction == "Violations" ? "active" : "")">
+                    <i class="bi bi-exclamation-diamond-fill text-danger"></i>
+                    <span>Geofence Violations</span>
+                </a>
+            </li>
+        }
+
+        <li class="menu-header">Alerts &amp; Communication</li>
+        <li class="nav-item-custom">
+            <a href="/Alerts" class="nav-link-custom @(currentController == "Alerts" ? "active" : "")">
+                <i class="bi bi-shield-exclamation text-warning"></i>
+                <span>@(isManager ? "SOS & Alert Center" : "My Notifications")</span>
+            </a>
+        </li>
+        <li class="nav-item-custom">
+            <a href="/Messages" class="nav-link-custom @(currentController == "Messages" ? "active" : "")">
+                <i class="bi bi-chat-left-text-fill text-info"></i>
+                <span>@(isManager ? "Send Messages / Alerts" : "Messages & Alerts")</span>
+            </a>
+        </li>
+        @if (!isManager && User.Identity?.IsAuthenticated == true)
+        {
+            <li class="nav-item-custom">
+                <a href="javascript:void(0)" onclick="openQuickSosModal()" class="nav-link-custom text-danger fw-semibold">
+                    <i class="bi bi-exclamation-octagon-fill text-danger"></i>
+                    <span>SOS Emergency</span>
+                </a>
+            </li>
+        }
+        @if (isManager)
+        {
+            <li class="nav-item-custom">
+                <a href="/Analytics" class="nav-link-custom @(currentController == "Analytics" ? "active" : "")">
+                    <i class="bi bi-bar-chart-line-fill"></i>
+                    <span>Analytics</span>
+                </a>
+            </li>
+            <li class="nav-item-custom">
+                <a href="/Maintenance" class="nav-link-custom @(currentController == "Maintenance" ? "active" : "")">
+                    <i class="bi bi-tools"></i>
+                    <span>Maintenance</span>
+                </a>
+            </li>
+        }
+
+        <li class="menu-header">Account</li>
+        <li class="nav-item-custom">
+            <a href="/Settings" class="nav-link-custom @(currentController == "Settings" ? "active" : "")">
+                <i class="bi bi-gear-fill"></i>
+                <span>Settings</span>
+            </a>
+        </li>
+    </ul>
+
+    <div class="p-3 border-top border-secondary border-opacity-25 text-center text-muted small">
+        <div class="d-flex align-items-center justify-content-center gap-2 mb-1">
+            <span class="live-pulse"></span>
+            <span class="fw-semibold text-light">Live Telemetry Hub</span>
+        </div>
+        <span>@(isManager ? "Fleet Manager" : "Fleet Driver") Portal</span>
+    </div>
+</aside>

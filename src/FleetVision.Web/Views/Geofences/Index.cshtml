@@ -1,0 +1,334 @@
+@model IEnumerable<Geofence>
+@{
+    ViewData["Title"] = "Geofencing & Boundary Control";
+    ViewData["Subtitle"] = "Define virtual perimeters, restricted zones, and logistics hubs";
+    var managedVehicles = ViewBag.Vehicles as List<Vehicle> ?? new List<Vehicle>();
+}
+
+@await Html.PartialAsync("_Breadcrumbs")
+
+<div class="row g-3 mb-4">
+    <!-- Map Preview -->
+    <div class="col-lg-8">
+        <div class="fv-card h-100">
+            <div class="fv-card-header">
+                <h5 class="fv-card-title"><i class="bi bi-bounding-box-circles text-primary me-2"></i>Active Geofence Radar</h5>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="small text-muted d-none d-md-inline"><i class="bi bi-info-circle me-1"></i>Click map to pre-fill coordinates</span>
+                    <a href="/Geofences/Violations" class="btn btn-sm btn-outline-danger"><i class="bi bi-exclamation-diamond me-1"></i>View Violations</a>
+                </div>
+            </div>
+            <div style="height: 440px; border-radius: 8px; overflow: hidden; position: relative;">
+                <div id="geofenceMap" style="width: 100%; height: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Add Form -->
+    <div class="col-lg-4">
+        <div class="fv-card h-100">
+            <h5 class="fv-card-title mb-3"><i class="bi bi-plus-circle text-success me-2"></i>Create New Geofence</h5>
+            <form asp-action="Create" method="post">
+                @Html.AntiForgeryToken()
+
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Fleet</label>
+                        <select name="fleetId" class="form-select form-select-sm" asp-items="ViewBag.Fleets"></select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Target Vehicle</label>
+                        <select name="vehicleId" class="form-select form-select-sm">
+                            <option value="">All Vehicles in Fleet</option>
+                            @foreach (var v in managedVehicles)
+                            {
+                                <option value="@v.Id">@v.VehicleNumber – @v.VehicleName</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div class="mb-2">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <label class="form-label small fw-semibold text-uppercase text-muted mb-1">Geofence Name</label>
+                        <button type="button" id="backToPresetBtn" class="btn btn-link btn-sm p-0 text-decoration-none d-none" style="font-size: 0.72rem;" onclick="resetToPresetDropdown()">Use dropdown list</button>
+                    </div>
+                    <select id="geofenceNamePresetSelect" class="form-select form-select-sm" onchange="applyGeofencePreset()">
+                        <option value="">-- Select State or Zone Option --</option>
+                        <optgroup label="State Boundaries (Interstate Restriction)">
+                            <option value="Punjab State Boundary" data-desc="Permit vehicle inside Punjab state only (block exit to other states)" data-shape="Polygon" data-type="PermittedZone" data-lat="31.1471" data-lng="75.3412" data-lock="true" data-poly="[[32.50,73.85],[32.50,76.60],[29.55,76.60],[29.55,73.85]]">Punjab State Boundary (Allowed State Only)</option>
+                            <option value="Chandigarh UT Boundary" data-desc="Permit vehicle inside Chandigarh / Mohali region only" data-shape="Polygon" data-type="PermittedZone" data-lat="30.7333" data-lng="76.7794" data-lock="true" data-poly="[[30.80,76.68],[30.80,76.86],[30.62,76.86],[30.62,76.68]]">Chandigarh UT Boundary (Allowed Region Only)</option>
+                            <option value="Haryana State Boundary (Restricted)" data-desc="Block vehicle from entering Haryana state" data-shape="Polygon" data-type="RestrictedZone" data-lat="29.0588" data-lng="76.0856" data-lock="true" data-poly="[[30.70,74.45],[30.70,77.60],[27.65,77.60],[27.65,74.45]]">Haryana State Boundary (Restricted Entry)</option>
+                            <option value="Delhi NCR State Boundary (Restricted)" data-desc="Block vehicle from entering Delhi NCR state" data-shape="Polygon" data-type="RestrictedZone" data-lat="28.6300" data-lng="77.2500" data-lock="true" data-poly="[[28.88,76.84],[28.88,77.35],[28.40,77.35],[28.40,76.84]]">Delhi NCR State Boundary (Restricted Entry)</option>
+                            <option value="Rajasthan State Boundary" data-desc="Permit vehicle inside Rajasthan state only" data-shape="Polygon" data-type="PermittedZone" data-lat="27.0238" data-lng="74.2179" data-lock="true" data-poly="[[30.20,69.50],[30.20,78.25],[23.05,78.25],[23.05,69.50]]">Rajasthan State Boundary (Allowed State Only)</option>
+                            <option value="Maharashtra State Boundary" data-desc="Permit vehicle inside Maharashtra state only" data-shape="Polygon" data-type="PermittedZone" data-lat="19.7515" data-lng="75.7139" data-lock="true" data-poly="[[22.00,72.60],[22.00,80.90],[15.60,80.90],[15.60,72.60]]">Maharashtra State Boundary (Allowed State Only)</option>
+                            <option value="Karnataka State Boundary" data-desc="Permit vehicle inside Karnataka state only" data-shape="Polygon" data-type="PermittedZone" data-lat="15.3173" data-lng="75.7139" data-lock="true" data-poly="[[18.45,74.05],[18.45,78.58],[11.55,78.58],[11.55,74.05]]">Karnataka State Boundary (Allowed State Only)</option>
+                        </optgroup>
+                        <optgroup label="Hubs &amp; Local Transit Zones">
+                            <option value="Ludhiana Logistics Hub" data-desc="Main cargo distribution center and warehouse depot" data-shape="Circle" data-type="PermittedZone" data-lat="30.9010" data-lng="75.8573" data-radius="1500">Ludhiana Logistics Hub (Permitted)</option>
+                            <option value="Phagwara NH44 Transit Zone" data-desc="Restricted highway zone for commercial vehicles during peak hours" data-shape="Circle" data-type="RestrictedZone" data-lat="31.2230" data-lng="75.7710" data-radius="1200">Phagwara NH44 Transit Zone (Restricted)</option>
+                            <option value="Chandigarh IT Park Terminal" data-desc="Designated drop-off and parking terminal for passenger fleet" data-shape="Circle" data-type="PermittedZone" data-lat="30.7333" data-lng="76.7794" data-radius="2000">Chandigarh IT Park Terminal (Permitted)</option>
+                            <option value="Ludhiana Dry Port" data-desc="Container freight & customs dry port hub" data-shape="Circle" data-type="PermittedZone" data-lat="30.8900" data-lng="75.8700" data-radius="1000">Ludhiana Dry Port (Permitted)</option>
+                            <option value="Jalandhar City Freight Hub" data-desc="NH44 northern logistics terminal" data-shape="Circle" data-type="PermittedZone" data-lat="31.3260" data-lng="75.5762" data-radius="1500">Jalandhar City Freight Hub (Permitted)</option>
+                            <option value="Amritsar Golden Gate Checkpoint" data-desc="GT Road transit checkpoint perimeter" data-shape="Circle" data-type="PermittedZone" data-lat="31.6200" data-lng="74.9200" data-radius="1200">Amritsar Golden Gate Checkpoint (Permitted)</option>
+                            <option value="Delhi NCR Heavy Vehicle Restricted Zone" data-desc="Geofenced polygon restricting non-essential diesel freight during daylight hours" data-shape="Polygon" data-type="RestrictedZone" data-lat="28.6300" data-lng="77.2500" data-poly="[[28.7200,77.1000],[28.7200,77.2800],[28.5200,77.2800],[28.5200,77.1000]]">Delhi NCR Heavy Vehicle Restricted Zone (Polygon)</option>
+                        </optgroup>
+                        <option value="__custom__">Custom Geofence Name...</option>
+                    </select>
+                    <input type="text" name="name" id="geofenceNameInput" class="form-control form-control-sm d-none" placeholder="Enter custom geofence name..." required />
+                </div>
+
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold text-uppercase text-muted">Description</label>
+                    <input type="text" name="description" id="geofenceDescInput" class="form-control form-control-sm" placeholder="Cargo loading area" />
+                </div>
+
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Shape</label>
+                        <select name="shapeType" id="geofenceShapeSelect" class="form-select form-select-sm" onchange="toggleShapeInputs()">
+                            <option value="Circle">Circular</option>
+                            <option value="Polygon">Polygon (JSON)</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Zone Type</label>
+                        <select name="geofenceType" id="geofenceTypeSelect" class="form-select form-select-sm">
+                            <option value="PermittedZone">Permitted Area</option>
+                            <option value="RestrictedZone">Restricted Zone</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="circularInputs">
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold text-uppercase text-muted">Center Lat</label>
+                            <input type="number" step="0.0001" name="centerLatitude" id="centerLatInput" class="form-control form-control-sm" value="30.9010" required />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold text-uppercase text-muted">Center Long</label>
+                            <input type="number" step="0.0001" name="centerLongitude" id="centerLngInput" class="form-control form-control-sm" value="75.8573" required />
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-uppercase text-muted">Radius (Meters)</label>
+                        <input type="number" step="50" name="radius" id="geofenceRadiusInput" class="form-control form-control-sm" value="1000" />
+                    </div>
+                </div>
+
+                <div id="polygonInputs" class="d-none mb-2">
+                    <label class="form-label small fw-semibold text-uppercase text-muted">Polygon Coordinates (JSON)</label>
+                    <textarea name="polygonCoordinates" id="geofencePolyInput" class="form-control form-control-sm font-monospace" rows="3" placeholder="[[30.90, 75.85], [30.95, 75.88], [30.92, 75.92]]"></textarea>
+                </div>
+
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" name="enforceBoundaryLock" value="true" id="enforceBoundaryLockCheck" />
+                    <label class="form-check-label small fw-semibold text-warning" for="enforceBoundaryLockCheck">
+                        Enforce State / Boundary Lock (stop vehicle from crossing out of allowed state / into restricted state)
+                    </label>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-sm w-100">
+                    <i class="bi bi-check2-circle me-1"></i>Save Geofence
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Geofences List Table -->
+<div class="fv-card p-0 overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    <th class="ps-3">Zone Name</th>
+                    <th>Scope / Vehicle</th>
+                    <th>Zone Type</th>
+                    <th>Shape</th>
+                    <th>Center / Coordinates</th>
+                    <th>Radius</th>
+                    <th>Status</th>
+                    <th class="text-end pe-3">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var g in Model)
+                {
+                    var isRestricted = g.GeofenceType == GeofenceType.RestrictedZone;
+                    <tr>
+                        <td class="ps-3">
+                            <div class="fw-bold">@g.Name</div>
+                            <div class="text-muted small">@g.Description</div>
+                        </td>
+                        <td>
+                            @if (g.Vehicle != null)
+                            {
+                                <span class="badge bg-info bg-opacity-10 text-info"><i class="bi bi-truck me-1"></i>@g.Vehicle.VehicleNumber</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary bg-opacity-10 text-light">All Fleet Vehicles</span>
+                            }
+                        </td>
+                        <td>
+                            <span class="badge @(isRestricted ? "badge-alert" : "bg-primary bg-opacity-10 text-primary")">
+                                @(isRestricted ? "Restricted Zone" : "Permitted Hub")
+                            </span>
+                            @if (g.EnforceBoundaryLock)
+                            {
+                                <span class="badge bg-warning bg-opacity-25 text-warning ms-1"><i class="bi bi-lock-fill me-1"></i>Boundary Locked</span>
+                            }
+                        </td>
+                        <td><span class="badge bg-secondary bg-opacity-25 text-light">@g.ShapeType</span></td>
+                        <td class="font-monospace small">@g.CenterLatitude.ToString("F4"), @g.CenterLongitude.ToString("F4")</td>
+                        <td>@(g.ShapeType == GeofenceShapeType.Circle ? $"{g.Radius} m" : "Polygon Boundary")</td>
+                        <td>
+                            <form asp-action="Toggle" method="post" class="d-inline">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@g.Id" />
+                                <button type="submit" class="btn btn-sm @(g.IsActive ? "btn-outline-success" : "btn-outline-secondary") py-0 px-2" style="font-size: 0.75rem;">
+                                    @(g.IsActive ? "Active" : "Inactive")
+                                </button>
+                            </form>
+                        </td>
+                        <td class="text-end pe-3">
+                            <form asp-action="Delete" method="post" class="d-inline" onsubmit="return confirm('Delete geofence @g.Name?');">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@g.Id" />
+                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    function applyGeofencePreset() {
+        const sel = document.getElementById('geofenceNamePresetSelect');
+        const nameInput = document.getElementById('geofenceNameInput');
+        const backBtn = document.getElementById('backToPresetBtn');
+        if (!sel || !nameInput) return;
+
+        const opt = sel.options[sel.selectedIndex];
+        if (!sel.value) {
+            nameInput.value = '';
+            return;
+        }
+
+        if (sel.value === '__custom__') {
+            sel.classList.add('d-none');
+            nameInput.classList.remove('d-none');
+            if (backBtn) backBtn.classList.remove('d-none');
+            nameInput.value = '';
+            nameInput.focus();
+            return;
+        }
+
+        nameInput.value = sel.value;
+        const desc = opt.getAttribute('data-desc');
+        const shape = opt.getAttribute('data-shape');
+        const type = opt.getAttribute('data-type');
+        const lat = opt.getAttribute('data-lat');
+        const lng = opt.getAttribute('data-lng');
+        const radius = opt.getAttribute('data-radius');
+        const poly = opt.getAttribute('data-poly');
+        const lock = opt.getAttribute('data-lock') === 'true';
+
+        if (desc) document.getElementById('geofenceDescInput').value = desc;
+        if (shape) {
+            document.getElementById('geofenceShapeSelect').value = shape;
+            toggleShapeInputs();
+        }
+        if (type) document.getElementById('geofenceTypeSelect').value = type;
+        if (lat) document.getElementById('centerLatInput').value = lat;
+        if (lng) document.getElementById('centerLngInput').value = lng;
+        if (radius) document.getElementById('geofenceRadiusInput').value = radius;
+        if (poly) document.getElementById('geofencePolyInput').value = poly;
+        const lockCheck = document.getElementById('enforceBoundaryLockCheck');
+        if (lockCheck) lockCheck.checked = lock;
+    }
+
+    function resetToPresetDropdown() {
+        const sel = document.getElementById('geofenceNamePresetSelect');
+        const nameInput = document.getElementById('geofenceNameInput');
+        const backBtn = document.getElementById('backToPresetBtn');
+        if (!sel || !nameInput) return;
+        sel.value = '';
+        nameInput.value = '';
+        nameInput.classList.add('d-none');
+        sel.classList.remove('d-none');
+        if (backBtn) backBtn.classList.add('d-none');
+    }
+
+    function toggleShapeInputs() {
+        const shape = document.getElementById('geofenceShapeSelect').value;
+        const circ = document.getElementById('circularInputs');
+        const poly = document.getElementById('polygonInputs');
+        if (shape === 'Polygon') {
+            circ.classList.add('d-none');
+            poly.classList.remove('d-none');
+        } else {
+            circ.classList.remove('d-none');
+            poly.classList.add('d-none');
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        if (typeof L !== 'undefined' && document.getElementById('geofenceMap')) {
+            const map = L.map('geofenceMap').setView([30.9010, 75.8573], 9);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap'
+            }).addTo(map);
+
+            // Render existing geofences
+            @foreach (var g in Model)
+            {
+                var isRestricted = g.GeofenceType == GeofenceType.RestrictedZone;
+                var color = isRestricted ? "#ef4444" : "#3b82f6";
+                if (g.ShapeType == GeofenceShapeType.Circle)
+                {
+                    <text>
+                    L.circle([@g.CenterLatitude, @g.CenterLongitude], {
+                        color: '@color',
+                        fillColor: '@color',
+                        fillOpacity: 0.15,
+                        weight: 2,
+                        radius: @g.Radius
+                    }).addTo(map).bindTooltip('<b>@g.Name</b><br>@g.GeofenceType (@g.Radius m)');
+                    </text>
+                }
+                else if (g.ShapeType == GeofenceShapeType.Polygon && !string.IsNullOrWhiteSpace(g.PolygonCoordinates))
+                {
+                    <text>
+                    try {
+                        const polyCoords = @Html.Raw(g.PolygonCoordinates);
+                        L.polygon(polyCoords, {
+                            color: '@color',
+                            fillColor: '@color',
+                            fillOpacity: 0.15,
+                            weight: 2
+                        }).addTo(map).bindTooltip('<b>@g.Name</b><br>@g.GeofenceType');
+                    } catch(e) {}
+                    </text>
+                }
+            }
+
+            // Click map to pre-fill coordinates
+            map.on('click', (e) => {
+                document.getElementById('centerLatInput').value = e.latlng.lat.toFixed(4);
+                document.getElementById('centerLngInput').value = e.latlng.lng.toFixed(4);
+                showToast('Coordinates Selected', `Set to ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`, 'info');
+            });
+        }
+    });
+</script>
+}

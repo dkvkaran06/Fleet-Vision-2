@@ -1,0 +1,523 @@
+@using FleetVision.Core.DTOs
+@using FleetVision.Core.Entities
+@{
+    var isManager = User.IsInRole("Admin");
+    ViewData["Title"] = isManager ? "Fleet Command Dashboard" : "My Driver Dashboard";
+    ViewData["Subtitle"] = isManager
+        ? "Real-time telemetry, vehicle status, SOS alerts, and fleet KPIs"
+        : "Your assigned vehicle telemetry, trip history, messages, and SOS emergency beacon";
+    var stats = ViewBag.Stats as FleetStatsDto ?? new FleetStatsDto();
+    var recentAlerts = ViewBag.RecentAlerts as List<Alert> ?? new List<Alert>();
+    var recentTrips = ViewBag.RecentTrips as List<Trip> ?? new List<Trip>();
+    var authVehicles = ViewBag.AuthorizedVehicles as List<Vehicle> ?? new List<Vehicle>();
+    var activeSos = ViewBag.ActiveSosAlerts as List<Alert> ?? new List<Alert>();
+    var recentViolations = ViewBag.RecentViolations as List<GeofenceViolation> ?? new List<GeofenceViolation>();
+    var recentMessages = ViewBag.RecentMessages as List<FleetMessage> ?? new List<FleetMessage>();
+}
+
+@await Html.PartialAsync("_Breadcrumbs")
+
+@{
+    var topActiveSos = activeSos.FirstOrDefault();
+}
+<!-- Live SOS Emergency Alert Banner (Real-Time) -->
+<div id="liveSosBanner" data-sos-id="@(topActiveSos?.Id ?? 0)" class="alert alert-danger border-danger shadow-sm mb-4 position-relative pe-5 @(activeSos.Any() ? "" : "d-none")" role="alert">
+    <button type="button" class="btn-close position-absolute top-0 end-0 m-2" id="dismissSosBannerBtn" onclick="dismissLiveSosBanner()" title="Dismiss SOS Banner" aria-label="Close"></button>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex align-items-center gap-3">
+            <i class="bi bi-exclamation-octagon-fill fs-3 text-danger"></i>
+            <div>
+                <div class="fw-bold text-uppercase small">Active SOS Emergency Alert</div>
+                <div id="liveSosBannerText" class="small">
+                    @if (topActiveSos != null)
+                    {
+                        <span><strong>@(topActiveSos.DriverName ?? "Driver")</strong> • Vehicle <strong>@(topActiveSos.Vehicle?.RegistrationNumber ?? $"#{topActiveSos.VehicleId}")</strong> • @(topActiveSos.Fleet?.Name ?? "Fleet") • (@topActiveSos.Latitude.ToString("F4"), @topActiveSos.Longitude.ToString("F4")) — @(topActiveSos.EmergencyMessage ?? topActiveSos.Description) [@(topActiveSos.SosStatus ?? "Active")]</span>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <a href="/Alerts?severity=Critical" class="btn btn-sm btn-danger">@(isManager ? "Open SOS Center" : "My Notifications")</a>
+            @if (isManager)
+            {
+                <a href="/Messages" class="btn btn-sm btn-outline-light">Message Driver</a>
+            }
+            else
+            {
+                <a href="/Messages" class="btn btn-sm btn-outline-light">View Messages</a>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Quick Status Cards (4 Focused KPIs) -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3">
+        <div class="fv-card stat-card">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="stat-label">Total Fleet</span>
+                <div class="stat-icon bg-primary bg-opacity-10 text-primary">
+                    <i class="bi bi-truck"></i>
+                </div>
+            </div>
+            <div class="stat-value" id="kpiTotalVehicles">@stats.TotalVehicles</div>
+            <div class="small text-muted mt-1">@stats.IdleVehicles idle • @stats.OfflineVehicles parked</div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="fv-card stat-card">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="stat-label">Moving Now</span>
+                <div class="stat-icon bg-success bg-opacity-10 text-success">
+                    <i class="bi bi-arrow-up-right-circle"></i>
+                </div>
+            </div>
+            <div class="stat-value text-success" id="kpiMovingVehicles">@stats.MovingVehicles</div>
+            <div class="small text-muted mt-1"><span class="live-pulse me-1"></span>In transit • Avg @stats.AverageSpeedKmH km/h</div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="fv-card stat-card">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="stat-label">Active Alerts</span>
+                <div class="stat-icon bg-danger bg-opacity-10 text-danger">
+                    <i class="bi bi-bell-fill"></i>
+                </div>
+            </div>
+            <div class="stat-value text-danger" id="kpiActiveAlerts">@stats.ActiveAlerts</div>
+            <div class="small text-muted mt-1"><a href="/Alerts" class="text-decoration-none text-muted">Review in Alert Center &rarr;</a></div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="fv-card stat-card">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="stat-label">Distance Today</span>
+                <div class="stat-icon bg-info bg-opacity-10 text-info">
+                    <i class="bi bi-signpost-2"></i>
+                </div>
+            </div>
+            <div class="stat-value" id="kpiDistanceToday">@stats.TotalDistanceTodayKm <span class="fs-6 fw-normal text-muted">km</span></div>
+            <div class="small text-muted mt-1"><i class="bi bi-fuel-pump text-warning me-1"></i>@stats.TotalFuelConsumedLiters L fuel used</div>
+        </div>
+    </div>
+</div>
+
+<!-- Live Operations Center Row -->
+<div class="row g-3 mb-4">
+    <div class="col-xl-8">
+        <div class="fv-card h-100">
+            <div class="fv-card-header">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="live-pulse"></span>
+                    <h5 class="fv-card-title mb-0">@(isManager ? "Live Fleet Command Radar" : "My Live Vehicle Radar")</h5>
+                </div>
+                <div class="d-flex gap-2">
+                    @if (isManager)
+                    {
+                        <a href="/Messages" class="btn btn-sm btn-outline-info"><i class="bi bi-chat-left-text me-1"></i>Send Message</a>
+                        <a href="/Simulator" class="btn btn-sm btn-outline-warning"><i class="bi bi-cpu me-1"></i>Simulator</a>
+                    }
+                    else
+                    {
+                        <button type="button" onclick="openQuickSosModal()" class="btn btn-sm btn-danger fw-semibold"><i class="bi bi-exclamation-octagon-fill me-1"></i>SOS Emergency</button>
+                    }
+                    <a href="/Tracking" class="btn btn-sm btn-primary"><i class="bi bi-fullscreen me-1"></i>Full Tracking Map</a>
+                </div>
+            </div>
+            <div style="height: 380px; border-radius: 8px; overflow: hidden; position: relative;">
+                <div id="dashboardLiveMap" style="width: 100%; height: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fleet Status Distribution Chart -->
+    <div class="col-xl-4">
+        <div class="fv-card h-100 d-flex flex-column">
+            <div class="fv-card-header">
+                <h5 class="fv-card-title"><i class="bi bi-pie-chart-fill text-primary me-2"></i>Status Distribution</h5>
+                <span class="badge bg-secondary bg-opacity-25 text-light small">Real-Time</span>
+            </div>
+            <div class="flex-grow-1 d-flex align-items-center justify-content-center p-3" style="position: relative; min-height: 240px;">
+                <canvas id="statusChart"></canvas>
+            </div>
+            <div class="border-top border-secondary border-opacity-10 pt-3 mt-auto">
+                <div class="row text-center g-2">
+                    <div class="col-4">
+                        <span class="small text-muted d-block">Moving</span>
+                        <span class="fw-bold text-success fs-6" id="summaryMoving">@stats.MovingVehicles</span>
+                    </div>
+                    <div class="col-4">
+                        <span class="small text-muted d-block">Idle</span>
+                        <span class="fw-bold text-warning fs-6" id="summaryIdle">@stats.IdleVehicles</span>
+                    </div>
+                    <div class="col-4">
+                        <span class="small text-muted d-block">Offline</span>
+                        <span class="fw-bold text-secondary fs-6" id="summaryOffline">@stats.OfflineVehicles</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts & Recent Activity Row -->
+<div class="row g-3 mb-4">
+    <!-- Distance Travelled Trend Chart -->
+    <div class="col-lg-6">
+        <div class="fv-card h-100">
+            <div class="fv-card-header">
+                <h5 class="fv-card-title"><i class="bi bi-bar-chart-line-fill text-info me-2"></i>Weekly Distance Travelled</h5>
+                <span class="badge bg-info bg-opacity-10 text-info">Kilometers</span>
+            </div>
+            <div style="height: 250px;">
+                <canvas id="distanceTrendChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Alerts -->
+    <div class="col-lg-6">
+        <div class="fv-card h-100">
+            <div class="fv-card-header">
+                <h5 class="fv-card-title"><i class="bi bi-shield-exclamation text-warning me-2"></i>Recent System Alerts</h5>
+                <a href="/Alerts" class="text-primary small text-decoration-none fw-semibold">View All Alerts</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr class="table-dark">
+                            <th>Vehicle</th>
+                            <th>Alert Category</th>
+                            <th>Severity</th>
+                            <th>Time</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dashboardAlertsTableBody">
+                        @if (!recentAlerts.Any())
+                        {
+                            <tr>
+                                <td colspan="4" class="text-center py-4 text-muted">No active alerts reported.</td>
+                            </tr>
+                        }
+                        @foreach (var a in recentAlerts)
+                        {
+                            var sevClass = a.Severity == AlertSeverity.Critical ? "badge-alert" :
+                                           a.Severity == AlertSeverity.High ? "bg-warning bg-opacity-25 text-warning" : "bg-info bg-opacity-10 text-info";
+                            <tr>
+                                <td class="fw-bold small">@(a.Vehicle?.VehicleNumber ?? "Fleet")</td>
+                                <td>
+                                    <div class="small fw-semibold">@a.Title</div>
+                                    <div class="text-muted" style="font-size: 0.75rem;">@a.Description</div>
+                                </td>
+                                <td><span class="badge @sevClass">@a.Severity</span></td>
+                                <td class="small text-muted">@a.CreatedAt.ToLocalTime().ToString("HH:mm")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Trips Table -->
+<div class="fv-card">
+    <div class="fv-card-header">
+        <h5 class="fv-card-title"><i class="bi bi-signpost-split-fill text-primary me-2"></i>Recent Completed & Active Trips</h5>
+        <a href="/Trips" class="text-primary small text-decoration-none fw-semibold">View Trip History</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    <th class="ps-3">Vehicle</th>
+                    <th>Driver</th>
+                    <th>Started</th>
+                    <th>Duration / Ended</th>
+                    <th>Distance</th>
+                    <th>Avg Speed</th>
+                    <th>Fuel Used</th>
+                    <th>Status</th>
+                    <th class="text-end pe-3">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var t in recentTrips)
+                {
+                    <tr>
+                        <td class="ps-3 fw-bold">@(t.Vehicle?.VehicleNumber ?? "")</td>
+                        <td>@(t.Driver?.User?.FullName ?? "Unassigned")</td>
+                        <td class="small">@t.StartedAt.ToLocalTime().ToString("g")</td>
+                        <td class="small">@(t.EndedAt.HasValue ? t.EndedAt.Value.ToLocalTime().ToString("g") : "In Progress")</td>
+                        <td class="fw-semibold">@t.TotalDistance km</td>
+                        <td>@t.AverageSpeed km/h</td>
+                        <td class="text-warning">@t.FuelConsumed L</td>
+                        <td>
+                            <span class="badge @(t.TripStatus == TripStatus.InProgress ? "bg-success" : "bg-secondary")">
+                                @t.TripStatus
+                            </span>
+                        </td>
+                        <td class="text-end pe-3">
+                            <a href="/Trips/Playback/@t.Id" class="btn btn-sm btn-outline-info">
+                                <i class="bi bi-play-circle me-1"></i>Replay
+                            </a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Role-Specific Operations Row -->
+@if (isManager)
+{
+    <div class="fv-card mt-4">
+        <div class="fv-card-header">
+            <h5 class="fv-card-title"><i class="bi bi-exclamation-diamond-fill text-danger me-2"></i>Recent Geofence Violations</h5>
+            <a href="/Geofences/Violations" class="text-primary small text-decoration-none fw-semibold">Manage Violations &rarr;</a>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th>Vehicle</th>
+                        <th>Driver</th>
+                        <th>Geofence</th>
+                        <th>Event</th>
+                        <th>Time</th>
+                        <th class="text-end">Quick Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!recentViolations.Any())
+                    {
+                        <tr><td colspan="6" class="text-center py-3 text-muted small">No geofence violations recorded yet.</td></tr>
+                    }
+                    @foreach (var gv in recentViolations)
+                    {
+                        <tr>
+                            <td class="fw-bold small">@gv.VehicleNumber</td>
+                            <td class="small">@(gv.DriverName ?? "Unassigned")</td>
+                            <td class="small">@gv.GeofenceName</td>
+                            <td><span class="badge @(gv.EventType == "Entry" ? "bg-danger bg-opacity-25 text-danger" : "bg-warning bg-opacity-25 text-warning")">@gv.EventType</span></td>
+                            <td class="small text-muted">@gv.OccurredAt.ToLocalTime().ToString("HH:mm:ss")</td>
+                            <td class="text-end">
+                                <a href="/Messages?targetMode=Vehicle&vehicleId=@gv.VehicleId&category=GeofenceWarning&alertId=@gv.AlertId" class="btn btn-sm btn-outline-warning py-0">Warn Driver</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+else
+{
+    <div class="row g-3 mt-1">
+        <div class="col-lg-5">
+            <div class="fv-card h-100 border-danger border-opacity-50 bg-danger bg-opacity-10">
+                <h5 class="fv-card-title text-danger mb-2"><i class="bi bi-exclamation-octagon-fill me-2"></i>Driver SOS Emergency Beacon</h5>
+                <p class="small text-muted mb-3">Immediately notify your Fleet Manager and authorized drivers in your fleet with your live GPS coordinates.</p>
+                <form asp-controller="Alerts" asp-action="TriggerSos" method="post">
+                    @Html.AntiForgeryToken()
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Assigned Vehicle</label>
+                        <select name="vehicleId" class="form-select form-select-sm" required>
+                            @foreach (var v in authVehicles)
+                            {
+                                <option value="@v.Id">@v.VehicleNumber – @v.VehicleName</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Emergency Message (Optional)</label>
+                        <input type="text" name="emergencyMessage" class="form-control form-control-sm" placeholder="Breakdown, medical help, accident..." />
+                    </div>
+                    <button type="submit" class="btn btn-danger w-100 fw-bold">
+                        <i class="bi bi-broadcast me-1"></i>TRIGGER SOS EMERGENCY
+                    </button>
+                </form>
+            </div>
+        </div>
+        <div class="col-lg-7">
+            <div class="fv-card h-100">
+                <div class="fv-card-header">
+                    <h5 class="fv-card-title"><i class="bi bi-chat-left-text-fill text-info me-2"></i>My Recent Messages &amp; Instructions</h5>
+                    <a href="/Messages" class="text-primary small text-decoration-none fw-semibold">Open Inbox &rarr;</a>
+                </div>
+                <div class="list-group list-group-flush">
+                    @if (!recentMessages.Any())
+                    {
+                        <div class="text-center py-4 text-muted small">No messages from your Fleet Manager yet.</div>
+                    }
+                    @foreach (var m in recentMessages)
+                    {
+                        <div class="list-group-item bg-transparent border-secondary border-opacity-10 px-0">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="fw-semibold small">@m.Subject <span class="badge bg-info bg-opacity-10 text-info ms-1">@m.Category</span></span>
+                                <span class="small text-muted">@m.CreatedAt.ToLocalTime().ToString("HH:mm")</span>
+                            </div>
+                            <div class="small text-muted">@m.Body</div>
+                            <div class="small text-secondary mt-1">From: @m.SenderName • @(m.IsRead ? "Read" : "Unread")</div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@section Scripts {
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // 1. Initialize Dashboard Preview Map
+        if (typeof L !== 'undefined' && document.getElementById('dashboardLiveMap')) {
+            const map = L.map('dashboardLiveMap').setView([30.9010, 75.8573], 9);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap'
+            }).addTo(map);
+
+            // Fetch live vehicles
+            fetch('/api/tracking/live')
+                .then(r => r.json())
+                .then(vehicles => {
+                    const group = [];
+                    vehicles.forEach(v => {
+                        const isMoving = v.status === 1 || v.status === 'Moving';
+                        const color = isMoving ? '#10b981' : '#f59e0b';
+                        const marker = L.circleMarker([v.latitude, v.longitude], {
+                            radius: 7,
+                            color: '#ffffff',
+                            fillColor: color,
+                            fillOpacity: 0.9,
+                            weight: 2
+                        }).addTo(map);
+                        marker.bindPopup(`<b>${v.vehicleNumber}</b><br>Speed: ${Math.round(v.speed)} km/h<br><a href="/Tracking?vehicleId=${v.vehicleId}">Track Live</a>`);
+                        group.push([v.latitude, v.longitude]);
+                    });
+                    if (group.length > 0) map.fitBounds(L.latLngBounds(group), { padding: [40, 40] });
+                });
+        }
+
+        // 2. Initialize Status Doughnut Chart
+        const statusCtx = document.getElementById('statusChart');
+        if (statusCtx) {
+            new Chart(statusCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Moving', 'Idle', 'Offline'],
+                    datasets: [{
+                        data: [@stats.MovingVehicles, @stats.IdleVehicles, @stats.OfflineVehicles],
+                        backgroundColor: ['#10b981', '#f59e0b', '#64748b'],
+                        borderWidth: 0,
+                        hoverOffset: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'bottom', labels: { color: '#94a3b8' } }
+                    },
+                    cutout: '72%'
+                }
+            });
+        }
+
+        // 3. Initialize Distance Trend Bar Chart
+        const distCtx = document.getElementById('distanceTrendChart');
+        if (distCtx) {
+            new Chart(distCtx, {
+                type: 'bar',
+                data: {
+                    labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'],
+                    datasets: [{
+                        label: 'Distance (km)',
+                        data: [1240, 1380, 1190, 1450, 1520, 1310, @stats.TotalDistanceTodayKm],
+                        backgroundColor: '#3b82f6',
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: '#94a3b8' } },
+                        y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } }
+                    }
+                }
+            });
+        }
+
+        // 4. Connect SignalR to sync live KPIs cleanly without blind counter inflation
+        if (typeof signalR !== 'undefined') {
+            const connection = new signalR.HubConnectionBuilder()
+                .withUrl('/hubs/vehicleTracking')
+                .withAutomaticReconnect()
+                .build();
+
+            let lastStatsSync = 0;
+            const syncStats = async () => {
+                const now = Date.now();
+                if (now - lastStatsSync < 4000) return;
+                lastStatsSync = now;
+                try {
+                    const res = await fetch('/api/telemetry/stats');
+                    if (!res.ok) return;
+                    const s = await res.json();
+                    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
+                    setTxt('kpiTotalVehicles', s.totalVehicles);
+                    setTxt('kpiMovingVehicles', s.movingVehicles);
+                    setTxt('kpiActiveAlerts', s.activeAlerts);
+                    setTxt('summaryMoving', s.movingVehicles);
+                    setTxt('summaryIdle', s.idleVehicles);
+                    setTxt('summaryOffline', s.offlineVehicles);
+                } catch {}
+            };
+
+            connection.on('VehicleStatusChanged', syncStats);
+            connection.on('NewAlert', () => {
+                syncStats();
+                if (window.refreshTopbarNotifications) window.refreshTopbarNotifications();
+            });
+
+            connection.start().catch(e => console.error(e));
+        }
+
+        const bannerEl = document.getElementById('liveSosBanner');
+        if (bannerEl) {
+            const currentSosId = bannerEl.getAttribute('data-sos-id');
+            const dismissedId = sessionStorage.getItem('fv_dismissed_sos_id');
+            if (currentSosId && currentSosId !== '0' && dismissedId === currentSosId) {
+                bannerEl.classList.add('d-none');
+            }
+        }
+
+        window.dismissLiveSosBanner = function () {
+            const banner = document.getElementById('liveSosBanner');
+            if (!banner) return;
+            const sosId = banner.getAttribute('data-sos-id');
+            if (sosId && sosId !== '0') {
+                sessionStorage.setItem('fv_dismissed_sos_id', sosId);
+            }
+            banner.classList.add('d-none');
+        };
+
+        window.addEventListener('fleet:sosReceived', (e) => {
+            const sos = e.detail;
+            const banner = document.getElementById('liveSosBanner');
+            const text = document.getElementById('liveSosBannerText');
+            if (banner && text && sos) {
+                if (sos.alertId) {
+                    banner.setAttribute('data-sos-id', String(sos.alertId));
+                    sessionStorage.removeItem('fv_dismissed_sos_id');
+                }
+                banner.classList.remove('d-none');
+                text.innerHTML = `<strong>${sos.driverName}</strong> • Vehicle <strong>${sos.registrationNumber}</strong> • ${sos.fleetName} • (${Number(sos.latitude).toFixed(4)}, ${Number(sos.longitude).toFixed(4)}) — ${sos.emergencyMessage} [${sos.sosStatus}]`;
+            }
+        });
+    });
+</script>
+}

@@ -1,0 +1,122 @@
+@model IEnumerable<GeofenceViolation>
+@{
+    ViewData["Title"] = "Geofence Violations & Boundary Events";
+    ViewData["Subtitle"] = "Monitor entry/exit violations, warn drivers, or escalate to SOS";
+    var vehicles = ViewBag.Vehicles as List<Vehicle> ?? new List<Vehicle>();
+}
+
+@await Html.PartialAsync("_Breadcrumbs")
+
+<div class="fv-card mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <form method="get" class="d-flex gap-2 align-items-center">
+            <select name="vehicleId" class="form-select form-select-sm" onchange="this.form.submit()" style="width: 220px;">
+                <option value="">All Managed Vehicles</option>
+                @foreach (var v in vehicles)
+                {
+                    <option value="@v.Id" selected="@(ViewBag.CurrentVehicleId == v.Id)">@v.VehicleNumber – @v.VehicleName</option>
+                }
+            </select>
+            @if (ViewBag.CurrentVehicleId != null)
+            {
+                <a href="/Geofences/Violations" class="btn btn-sm btn-outline-secondary">Reset</a>
+            }
+        </form>
+        <div class="d-flex gap-2">
+            <a href="/Geofences" class="btn btn-sm btn-outline-primary"><i class="bi bi-bounding-box-circles me-1"></i>Manage Geofences</a>
+            <a href="/Messages" class="btn btn-sm btn-outline-info"><i class="bi bi-chat-left-text me-1"></i>Fleet Messaging</a>
+        </div>
+    </div>
+</div>
+
+<div class="fv-card p-0 overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    <th class="ps-3">Vehicle</th>
+                    <th>Assigned Driver</th>
+                    <th>Geofence</th>
+                    <th>Event</th>
+                    <th>Coordinates &amp; Speed</th>
+                    <th>Occurred At</th>
+                    <th>Status</th>
+                    <th class="text-end pe-3">Manager Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.Any())
+                {
+                    <tr>
+                        <td colspan="8" class="text-center py-5 text-muted">
+                            <i class="bi bi-shield-check fs-1 d-block mb-2 text-success"></i>
+                            No geofence boundary violations recorded yet.
+                        </td>
+                    </tr>
+                }
+                @foreach (var gv in Model)
+                {
+                    <tr>
+                        <td class="ps-3">
+                            <a href="/Vehicles/Details/@gv.VehicleId" class="fw-bold text-decoration-none">@gv.VehicleNumber</a>
+                        </td>
+                        <td class="small fw-semibold">@(gv.DriverName ?? "Unassigned")</td>
+                        <td>
+                            <div class="fw-semibold small">@gv.GeofenceName</div>
+                            <div class="text-muted" style="font-size: 0.72rem;">@gv.GeofenceType</div>
+                        </td>
+                        <td>
+                            <span class="badge @(gv.EventType == "Entry" ? "bg-danger bg-opacity-25 text-danger" : "bg-warning bg-opacity-25 text-warning")">
+                                @gv.EventType
+                            </span>
+                        </td>
+                        <td class="small font-monospace">
+                            @gv.Latitude.ToString("F4"), @gv.Longitude.ToString("F4")
+                            <div class="text-muted">@Math.Round(gv.Speed, 1) km/h</div>
+                        </td>
+                        <td class="small">
+                            <div>@gv.OccurredAt.ToLocalTime().ToString("HH:mm:ss")</div>
+                            <div class="text-muted" style="font-size: 0.72rem;">@gv.OccurredAt.ToLocalTime().ToString("dd MMM yyyy")</div>
+                        </td>
+                        <td>
+                            @if (gv.IsAcknowledged)
+                            {
+                                <span class="badge bg-success bg-opacity-10 text-success">Acknowledged</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger bg-opacity-10 text-danger">Active Violation</span>
+                            }
+                        </td>
+                        <td class="text-end pe-3">
+                            <div class="d-flex justify-content-end gap-1">
+                                <a href="/Messages?targetMode=Vehicle&vehicleId=@gv.VehicleId&category=GeofenceWarning&alertId=@gv.AlertId"
+                                   class="btn btn-sm btn-outline-warning" title="Send Warning / Emergency Message">
+                                    <i class="bi bi-exclamation-triangle me-1"></i>Warn
+                                </a>
+                                <form asp-controller="Alerts" asp-action="TriggerSos" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="vehicleId" value="@gv.VehicleId" />
+                                    <input type="hidden" name="emergencyMessage" value="Manager initiated SOS following geofence @gv.EventType violation at @gv.GeofenceName." />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Initiate SOS">
+                                        <i class="bi bi-exclamation-octagon"></i> SOS
+                                    </button>
+                                </form>
+                                @if (!gv.IsAcknowledged)
+                                {
+                                    <form asp-action="AcknowledgeViolation" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@gv.Id" />
+                                        <button type="submit" class="btn btn-sm btn-outline-success" title="Acknowledge Violation">
+                                            <i class="bi bi-check-lg"></i>
+                                        </button>
+                                    </form>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
